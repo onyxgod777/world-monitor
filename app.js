@@ -2050,7 +2050,7 @@ function ensureMap(){
    answer a preflight with 405, OpenSky allows only its own origin, airplanes.live
    requires a whitelisting email). Positions are pinned to the time fetch_flights.py
    sampled them, and the legend always shows that time — the aircraft are NOT live. */
-let _flightCanvas = null, _flightStamp = '', _flightDrawn = 0;
+let _flightCanvas = null, _flightStamp = '';
 function flightColour(a){
   if(a[7]) return '#f59e0b';                 // military
   const alt = a[3];
@@ -2071,7 +2071,7 @@ function drawFlights(){
   if(!g) return;
   g.clearRect(0, 0, size.x, size.y);
   const F = (SET.flights && window.FLIGHTS) ? window.FLIGHTS : null;
-  if(!F || !Array.isArray(F.ac)){ _flightDrawn = 0; return; }
+  if(!F || !Array.isArray(F.ac)) return;
   _flightStamp = F._updated || '';
   const b = map.getBounds().pad(0.05);
   const z = map.getZoom();
@@ -2080,7 +2080,6 @@ function drawFlights(){
   // sample of the snapshot and say how many are on screen. Nothing is thrown away —
   // every stride step shrinks as the view narrows.
   const step = Math.max(1, Math.ceil(F.ac.length / govTier().ac));
-  let drawn = 0;
   g.globalAlpha = 0.92;
   for(let i = 0; i < F.ac.length; i += step){
     const a = F.ac[i];
@@ -2103,9 +2102,7 @@ function drawFlights(){
     g.closePath();
     g.fill();
     g.restore();
-    drawn++;
   }
-  _flightDrawn = drawn;
   g.globalAlpha = 1;
 }
 function flightPick(pt){
@@ -2351,7 +2348,7 @@ function updateMapSignals(){
         : (OB ? ' · no outbreak reports' : ''));
   const fltxt = (!SET.flights || SET.mapMode === '3d') ? ''
     : (window.FLIGHTS && window.FLIGHTS.count
-        ? ' · ' + (_flightDrawn ? _flightDrawn.toLocaleString('en-US') + ' of ' : '')
+        ? ' · ' + (govAircraftShown() ? 'plotting ' + govAircraftShown().toLocaleString('en-US') + ' of ' : '')
           + window.FLIGHTS.count.toLocaleString('en-US') + ' aircraft (as of '
           + String(window.FLIGHTS._updated || '').replace(' UTC', ' UTC') + ')'
         : '');
@@ -3272,6 +3269,14 @@ function govTier(){
 function govIndex(){
   const z = govZoom();
   return GOV_TIERS.reduce((i, x, k) => (z >= x.z ? k : i), 0);
+}
+// How many of the sample rows survive the stride drawFlights uses, so the count
+// line can say it out loud instead of passing a 700-dot sample off as 3,000.
+function govAircraftShown(){
+  const ac = (window.FLIGHTS && Array.isArray(window.FLIGHTS.ac)) ? window.FLIGHTS.ac : null;
+  if(!ac || !ac.length) return 0;
+  const step = Math.max(1, Math.ceil(ac.length / govTier().ac));
+  return Math.ceil(ac.length / step);
 }
 
 /* ══════════════ TABS ══════════════ */
