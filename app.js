@@ -2033,6 +2033,10 @@ function ensureMap(){
   _viewportLock++;
   _map.setView([24,10],2);
   _map.on('moveend zoomend', writeView);   // the address follows the camera
+  _map.on('zoomend', () => {               // a new tier means the layers are re-budgeted
+    if(govIndex() === _lastLod) return;
+    updateMapSignals();
+  });
   _viewportLock--;
   applyPendingCam();                       // a shared link's camera wins over the default world view
   return _map;
@@ -2356,6 +2360,8 @@ function updateMapSignals(){
     + (agg.total ? ' · '+agg.placed+'/'+agg.total+' headlines placed' : '')
     + qtxt + ftxt + otxt + fltxt;
   const amc = $('#amberMapCount'); if(amc && amberOnMap) amc.textContent = amberOnMap+' on map';
+  _govSpent = performance.now() - t0;    // what the governed redraw actually cost
+  _lastLod = govIndex();
   renderLayerRail();          // the panel's per-layer counts move with the feed
 }
 function wakeMap(){
@@ -3082,6 +3088,8 @@ function renderLayerRail(){
   const body = $('#lpBody'); if(!body) return;
   const on = LAYER_REG.filter(l => SET[l.k]).length;
   const badge = $('#railBadge'); if(badge) badge.textContent = on + '/' + LAYER_REG.length;
+  const lod = $('#lpLod');
+  if(lod) lod.textContent = 'LOD ' + (govIndex() + 1) + (_govSpent ? ' · ' + Math.round(_govSpent) + 'ms' : '');
   const cnt = $('#lpCount');
   if(cnt) cnt.textContent = on + ' of ' + LAYER_REG.length + ' on';
   body.innerHTML = LAYER_REG.map(l => {
@@ -3251,6 +3259,7 @@ const GOV_TIERS = [
   { z:6, ac:4000, mag:2.5, hubs:400, clocks:'pill' },   // region
 ];
 let _govSpent = 0;                                     // ms the last 2D redraw took
+let _lastLod = -1;                                     // detail tier currently drawn
 function govZoom(){
   return SET.mapMode === '3d' ? 4 : (_map ? _map.getZoom() : 2);
 }
