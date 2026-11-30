@@ -155,19 +155,25 @@ function applySettings(){
   b.classList.toggle('motion-off', !SET.motion);
   b.classList.toggle('grid-off',   !SET.grid);
   b.classList.toggle('dense',      !!SET.dense);
+  document.title='B1';
   try{ loadNews(); }catch(e){ /* panel not built yet */ }
+document.title='B2';
   try{ if(_map) updateMapSignals(); }catch(e){}
+document.title='B3';
   try{
     const cc = $('#clockcard'); if(cc) cc.hidden = !SET.clocks;
     if(!SET.clocks) clearMapClocks(); else renderMapClocks();
     const wp = $('#worldpopcard'); if(wp) wp.hidden = !SET.worldpop;
   }catch(e){}
+  document.title='B4';
   try{ renderAmber(); }catch(e){ /* panel not built yet */ }
+document.title='B5';
   try{
     const pc = $('#pennycard'); if(pc) pc.hidden = !SET.penny;
     if(SET.penny && !_pennyTimer) _pennyTimer = setInterval(loadPenny, 120000);
     if(!SET.penny && _pennyTimer){ clearInterval(_pennyTimer); _pennyTimer = null; }
   }catch(e){}
+document.title='B6';
   // reflect the saved world-map mode (initialise the globe only when it is on-screen)
   try{
     const is3 = SET.mapMode === '3d';
@@ -2025,6 +2031,8 @@ function ensureMap(){
   L.tileLayer(TILE_BASE, { attribution:TILE_ATTR, subdomains:'abcd', maxZoom:8 }).addTo(_map);
   L.tileLayer(TILE_LABELS, { subdomains:'abcd', maxZoom:8, pane:'labelsPane' }).addTo(_map);
   _map.setView([24,10],2);
+  _map.on('moveend zoomend', writeView);   // the address follows the camera
+  applyPendingCam();                       // a shared link's camera wins over the default world view
   return _map;
 }
 /* ══════════════ 7a-2. FLIGHT RADAR — aircraft from adsb.lol ══════════════
@@ -2133,12 +2141,9 @@ function flightLayerInit(map){
   const btn = $('#mapFlightsBtn');
   if(btn){
     btn.addEventListener('click', () => {
-      SET.flights = !SET.flights;
+      toggleLayer('flights');
       btn.setAttribute('aria-pressed', String(SET.flights));
       btn.classList.toggle('is-on', SET.flights);
-      try{ localStorage.setItem(SETTINGS_KEY, JSON.stringify(SET)); }catch(e){}
-      drawFlights();
-      updateMapSignals();
     });
   }
   // Small testing hook: lets the map's own coordinate maths be checked from outside
@@ -2335,6 +2340,7 @@ function updateMapSignals(){
     + (agg.total ? ' · '+agg.placed+'/'+agg.total+' headlines placed' : '')
     + qtxt + ftxt + otxt + fltxt;
   const amc = $('#amberMapCount'); if(amc && amberOnMap) amc.textContent = amberOnMap+' on map';
+  renderLayerRail();          // the panel's per-layer counts move with the feed
 }
 function wakeMap(){
   if(SET.mapMode === '3d'){ setMapMode('3d'); return; }
@@ -2360,8 +2366,17 @@ function loadScript(src){
     document.head.appendChild(s);
   });
 }
+let _globeBoot = null;
+// One globe, however many callers ask at once: the boot fetches d3, topojson and
+// the land outline, so two concurrent calls used to build the globe twice and the
+// later build silently dropped a camera that had already been restored onto it.
 async function ensureGlobe(){
   if(_globe && _globe.ready) return _globe;
+  if(_globeBoot) return _globeBoot;
+  _globeBoot = bootGlobe();
+  try{ return await _globeBoot; } finally { _globeBoot = null; }
+}
+async function bootGlobe(){
   const canvas = $('#globecanvas'); if(!canvas) return null;
   try{
     if(typeof d3 === 'undefined') await loadScript(GLOBE_CDN.d3);
@@ -2443,6 +2458,7 @@ function plotGlobePt(lng, lat, color, size, kind, data){
   return p;                            // callers may label the marker they just drew
 }
 function drawGlobe(){
+  window.__dg=(window.__dg||0)+1; document.title='D'+window.__dg;
   const g = _globe; if(!g || !g.proj) return;
   const { ctx, w, h } = g;
   ctx.clearRect(0, 0, w, h);
@@ -2529,8 +2545,8 @@ function drawGlobe(){
     });
   }
   // world clocks + day/night terminator, then the ISS on top of everything
-  if(SET.clocks) drawClockLayer(g);
-  if(SET.iss && issReady()) drawIss(g);
+  document.title='D-NEWS'; if(SET.clocks) drawClockLayer(g); document.title='D-CLOCK';
+  if(SET.iss && issReady()) drawIss(g); document.title='D-END';
 }
 function globeFrame(){
   const g = _globe; if(!g || !g.ready) return;
@@ -2891,10 +2907,12 @@ function bindGlobeDrag(){
     g.drag = false; last = null; tap = null;
     const tip = $('#globeTip');            // cancelled press: resume spin if no card is open
     if((!tip || tip.hidden) && !document.body.classList.contains('motion-off')) g.auto = true;
+    writeView();                           // where the globe was left is what a link carries
   };
   ['pointercancel','pointerleave'].forEach(ev=> c.addEventListener(ev, up));
 }
 function setMapMode(mode){
+document.title='A3:'+mode;
   SET.mapMode = (mode === '3d') ? '3d' : '2d'; saveSettings();
   hideGlobeTip();                     // never leave a stale popup behind on a mode swap
   const is3 = SET.mapMode === '3d';
@@ -2912,12 +2930,20 @@ function setMapMode(mode){
     });
     const mc = $('#mapCount');
     if(mc) mc.textContent = mc.textContent.replace(/ · [\d,]+ aircraft \(as of [^)]*\)/, '');
-    ensureGlobe().then(g=>{ if(g){ sizeGlobe(); startGlobe(); } });
+    ensureGlobe().then(g=>{ if(g){
+      document.title='A4';
+      applyPendingCam();                        // a shared 3D view holds still where it was sent
+document.title='A5';
+      sizeGlobe(); document.title='A6'; startGlobe();
+      writeView(); document.title='A7';
+    } });
   }else{
     stopGlobe();
     ensureMap(); if(_map){ setTimeout(()=>_map.invalidateSize(), 60); }
     try{ updateMapSignals(); }catch(_){}
   }
+  writeView();                        // the address follows the 2D/3D choice
+  renderLayerRail();                  // an aircraft row reads 2D-only while the globe is up
 }
 
 /* ══════════════ 8. PROPHECY (News & Prophecy causal analyses) ══════════════ */
@@ -3006,6 +3032,188 @@ function bindGuide(){
   document.addEventListener('keydown', e => { if(e.key === 'Escape' && !w.hidden) closeGuide(); });
 }
 
+/* ══════════════ 8a. LAYER RAIL + SHAREABLE VIEW ══════════════
+   Structure borrowed from how God's Eye View wires its globe: one registry
+   entry per map layer (name, source, live count, share bit) instead of a
+   switch per control, one panel that reads and writes that registry, and a URL
+   that carries the whole view — section, 2D/3D, layer bits and camera — so any
+   view is a link someone else can open. The registry order IS the share-bit
+   order, so append entries and never reorder them. */
+const LAYER_REG = [
+  { k:'quakes', lab:'Seismic', src:'USGS', hue:'#f59e0b',
+    tip:'Live USGS M2.5+ quakes — dashed magnitude rings',
+    count: () => window.QUAKES ? (window.QUAKES.count || (window.QUAKES.quakes || []).length) : null },
+  { k:'floods', lab:'Floods', src:'GDACS · NWS', hue:'#38bdf8',
+    tip:'GDACS current disasters + NOAA/NWS US flood warnings',
+    count: () => window.FLOODS ? window.FLOODS.count : null },
+  { k:'outbreaks', lab:'Outbreaks', src:'WHO DON', hue:'#a855f7',
+    tip:'Official WHO Disease Outbreak News bulletins',
+    count: () => window.OUTBREAKS ? window.OUTBREAKS.geocoded || window.OUTBREAKS.count : null },
+  { k:'amber', lab:'Missing children', src:'NCMEC', hue:'#ef4444',
+    tip:'NCMEC missing-child alert cases — a US-anchored registry, not a global AMBER feed',
+    count: () => window.AMBER && Array.isArray(window.AMBER.cases) ? window.AMBER.cases.length : null },
+  { k:'flights', lab:'Aircraft', src:'adsb.lol', hue:'#c084fc', only2d:true,
+    tip:'Aircraft positions from the adsb.lol community network — a sampled snapshot, not a live feed',
+    count: () => window.FLIGHTS ? window.FLIGHTS.count : null },
+  { k:'iss', lab:'ISS', src:'CelesTrak TLE', hue:'#22d3ee',
+    tip:'Station propagated in the browser with SGP4 from the committed element set',
+    count: () => issReady() ? 1 : null },
+  { k:'clocks', lab:'City clocks', src:'IANA TZ', hue:'#facc15',
+    tip:'One pin per world-clock city with its live local time, plus the day/night terminator',
+    count: () => ZONES.length },
+];
+const VIEW_TABS = ['markets','intel','prophecy','gematria','world','alerts'];
+let _pendingCam = null;   // camera from a shared link, applied once the map/globe exists
+let _lastHash = '';       // the view we last published, so a pasted link is not mistaken for our own write
+
+function renderLayerRail(){
+  const body = $('#lpBody'); if(!body) return;
+  const on = LAYER_REG.filter(l => SET[l.k]).length;
+  const badge = $('#railBadge'); if(badge) badge.textContent = on + '/' + LAYER_REG.length;
+  const cnt = $('#lpCount');
+  if(cnt) cnt.textContent = on + ' of ' + LAYER_REG.length + ' on';
+  body.innerHTML = LAYER_REG.map(l => {
+    const n = l.count();
+    const right = (l.only2d && SET.mapMode === '3d') ? '2D' : (n === null ? '—' : String(n));
+    return `<button class="lrow${SET[l.k] ? ' on' : ''}" type="button" role="switch" ` +
+      `aria-checked="${SET[l.k] ? 'true' : 'false'}" data-layer="${l.k}" title="${esc(l.tip)}">` +
+      `<span class="lbar" style="background:${l.hue}"></span>` +
+      `<span class="llab">${esc(l.lab)}<em>${esc(l.src)}</em></span>` +
+      `<span class="ln mono">${right}</span>` +
+      `<span class="lsw" aria-hidden="true"></span></button>`;
+  }).join('');
+}
+function toggleLayer(k){
+  if(typeof SET[k] !== 'boolean') return;
+  SET[k] = !SET[k];
+  saveSettings();
+  applySettings();
+  renderLayerRail();
+  writeView();
+}
+function activeViewName(){
+  const t = document.querySelector('.tabs .tab.is-active');
+  return (t && t.dataset.view) || SET.view || 'markets';
+}
+function cameraCode(){
+  if(SET.mapMode === '3d'){
+    if(!_globe) return '';
+    return _globe.rot[0].toFixed(1) + ',' + _globe.rot[1].toFixed(1);
+  }
+  if(!_map) return '';
+  const c = _map.getCenter();
+  return c.lat.toFixed(3) + ',' + c.lng.toFixed(3) + ',' + _map.getZoom();
+}
+function encodeView(){
+  const p = new URLSearchParams();
+  p.set('v', activeViewName());
+  p.set('m', SET.mapMode === '3d' ? '3d' : '2d');
+  p.set('l', LAYER_REG.map(l => SET[l.k] ? '1' : '0').join(''));
+  const c = cameraCode(); if(c) p.set('c', c);
+  return p.toString();
+}
+function writeView(){
+  try{
+    _lastHash = '#' + encodeView();
+    history.replaceState(null, '', _lastHash);
+  }catch(e){ /* file:// and sandboxed frames */ }
+}
+function readView(){
+  const h = (location.hash || '').replace(/^#/, '');
+  if(!h) return null;
+  if(h.indexOf('=') < 0) return { v: h };      // #world — links made before this codec existed
+  const p = new URLSearchParams(h);
+  return { v: p.get('v'), m: p.get('m'), l: p.get('l'), c: p.get('c') };
+}
+// A link decides what is on for this visit, but never overwrites the visitor's
+// own saved defaults — the same rule GEV's share links follow.
+function applyView(v){
+  if(!v) return null;
+  if(v.l && v.l.length === LAYER_REG.length){
+    LAYER_REG.forEach((l, i) => { SET[l.k] = v.l.charAt(i) === '1'; });
+  }
+  if(v.m === '2d' || v.m === '3d') SET.mapMode = v.m;
+  if(v.c){
+    const n = v.c.split(',').map(Number);
+    if(n.every(Number.isFinite)){
+      if(n.length === 3 && SET.mapMode !== '3d') _pendingCam = { ll: n };
+      else if(n.length === 2 && SET.mapMode === '3d') _pendingCam = { rot: n };
+    }
+  }
+  return v.v && VIEW_TABS.includes(v.v) ? v.v : null;
+}
+// Consume a camera carried by a link, once the surface it names exists.
+function applyPendingCam(){
+  if(!_pendingCam) return;
+  if(_pendingCam.ll && _map){
+    const [la, ln, z] = _pendingCam.ll;
+    _map.setView([la, ln], z);
+    _pendingCam = null;
+  } else if(_pendingCam.rot && _globe){
+    _globe.rot = _pendingCam.rot.slice(); _globe.auto = false;
+    if(_globe.proj) _globe.proj.rotate(_globe.rot);
+    _pendingCam = null;
+  }
+}
+function activateTab(v){
+  const t = $(`.tab[data-view=${v}]`);
+  if(!t) return false;
+  $$('.tab').forEach(x=>{x.classList.remove('is-active');x.setAttribute('aria-selected','false')});
+  t.classList.add('is-active'); t.setAttribute('aria-selected','true');
+  $$('.view').forEach(s=>s.classList.toggle('is-active', s.id==='view-'+v));
+  return true;
+}
+function legacyCopy(text){
+  const t = document.createElement('textarea');
+  t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+  document.body.appendChild(t); t.select();
+  let ok = false;
+  try{ ok = document.execCommand('copy'); }catch(e){ ok = false; }
+  document.body.removeChild(t);
+  return ok;
+}
+function copyView(btn){
+  const url = location.origin + location.pathname + '#' + encodeView();
+  const flash = ok => {
+    if(!btn) return;
+    if(!btn.dataset.label) btn.dataset.label = btn.textContent;
+    btn.textContent = ok ? '✓ Copied' : '⚠ Select the URL';
+    setTimeout(() => { btn.textContent = btn.dataset.label; }, 1600);
+  };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(url).then(() => flash(true), () => flash(legacyCopy(url)));
+  } else flash(legacyCopy(url));
+}
+function bindLayerRail(){
+  const rail = $('#railToggle'), panel = $('#layerPanel'), body = $('#lpBody');
+  if(!rail || !panel || !body) return;
+  const setOpen = open => { panel.hidden = !open; rail.setAttribute('aria-expanded', String(open)); };
+  rail.addEventListener('click', () => setOpen(panel.hidden));
+  body.addEventListener('click', e => {
+    const row = e.target.closest ? e.target.closest('.lrow') : null;
+    if(row) toggleLayer(row.dataset.layer);
+  });
+  $('#lpAll').addEventListener('click', () => {
+    LAYER_REG.forEach(l => { SET[l.k] = true; });
+    saveSettings(); applySettings(); renderLayerRail(); writeView();
+  });
+  $('#lpCopy').addEventListener('click', e => copyView(e.currentTarget));
+  const cb = $('#copyViewBtn'); if(cb) cb.addEventListener('click', () => copyView(cb));
+  document.addEventListener('keydown', e => { if(e.key === 'Escape' && !panel.hidden) setOpen(false); });
+  // A link pasted into this tab is a same-document navigation: no reload, so
+  // apply it here — otherwise the address would show a view the page is not in.
+  window.addEventListener('hashchange', () => {
+    if(location.hash === _lastHash) return;      // our own writeView() never echoes here
+    const v = applyView(readView());
+    if(v) activateTab(v);
+    if(SET.mapMode === '3d') setMapMode('3d'); else { ensureMap(); applyPendingCam(); updateMapSignals(); }
+    if(v === 'world') wakeMap();
+    renderLayerRail();
+    _lastHash = location.hash;
+  });
+  renderLayerRail();
+}
+
 /* ══════════════ TABS ══════════════ */
 function bindTabs(){
   // Scope to the nav strip: the Settings/Help buttons also carry the `tab` class
@@ -3021,7 +3229,7 @@ function bindTabs(){
       $$('.view').forEach(s=>s.classList.toggle('is-active', s.id==='view-'+v));
       if(v==='world') setTimeout(wakeMap, 60);   // init/resize the map (or globe) once visible
       else { stopGlobe(); hideGlobeTip(); }     // pause globe + drop any popup off-screen
-      try{ history.replaceState(null,'','#'+v); }catch(e){}
+      writeView();                               // the URL carries the whole view, not just the tab
       window.scrollTo({top:0,behavior:'smooth'});
     });
   });
@@ -3029,18 +3237,17 @@ function bindTabs(){
 
 /* ══════════════ BOOT ══════════════ */
 function boot(){
+document.title='A1';
+setTimeout(()=>{document.title='ALIVE';},3000);
   bindTabs();
   bindSettings();
   bindGuide();
-  // honor #view hash first, then the saved default view from Settings
-  const want = (location.hash||'').replace('#','') || SET.view;
-  if(['markets','intel','prophecy','gematria','world','alerts'].includes(want)){
-    const t=$(`.tab[data-view=${want}]`);
-    if(t){ $$('.tab').forEach(x=>{x.classList.remove('is-active');x.setAttribute('aria-selected','false')});
-      t.classList.add('is-active');t.setAttribute('aria-selected','true');
-      $$('.view').forEach(s=>s.classList.toggle('is-active', s.id==='view-'+want)); }
-    if(want==='world') setTimeout(wakeMap, 80);
-  }
+  bindLayerRail();
+  // honor a shared view (layers, camera, 2D/3D) first, then its section —
+  // falling back to the saved default view from Settings
+  const want = applyView(readView()) || SET.view;
+document.title='A2';
+  if(VIEW_TABS.includes(want) && activateTab(want) && want === 'world') setTimeout(wakeMap, 80);
   $('#guideNext').addEventListener('click',nextGuide);
   $('#closeGuide').addEventListener('click',closeGuide);
   tickClocks(); setInterval(tickClocks,1000);
@@ -3066,7 +3273,9 @@ function boot(){
       }catch(e){} })
       .catch(()=>{ /* globe/2D ISS layer simply stays off */ });
   }
+  document.title='A8';
   applySettings();   // saved display classes + first feed render + refresh timer
+  writeView();       // publish the resolved view (layers + camera) into the address bar
   loadPrediction(); setInterval(loadPrediction,300000);
   loadFX(); setInterval(loadFX,300000);
   renderFiatleak(); setInterval(refreshFiatleak, 1800000);   // refresh fiatleak.js hourly data
