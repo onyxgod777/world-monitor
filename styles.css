@@ -1280,3 +1280,31 @@ mark.gm18.gm-both{background:var(--bg-red);color:var(--tx-red);border-bottom-col
   .layerrail{top:8px;right:8px}
   .layerpanel{width:min(248px,74vw)}
 }
+
+/* ── 13. RENDER GOVERNOR — detail readout + compact clock pins ──
+   The panel head reports which detail tier is drawing and what the last
+   governed redraw cost; the map's clock pins drop to a bare time at world
+   zoom instead of sixteen full pills. */
+.lp-meta{display:flex;align-items:center;gap:7px}
+.lp-lod{
+  font-style:normal;font-size:8.5px;letter-spacing:.08em;text-transform:none;
+  color:var(--accent-2);border:1px solid rgba(34,211,238,.32);
+  background:rgba(34,211,238,.10);border-radius:4px;padding:2px 5px;
+}
+.mapclock.is-dot{
+  padding:1px 4px;gap:0;font-size:9px;line-height:1.2;
+  background:rgba(6,11,22,.62);border-color:rgba(110,168,254,.18);
+}
+.mapclock.is-dot .mc-time{color:var(--text-dim);font-size:9px}
+
+/* ── 13. RENDER GOVERNOR ──
+   The panel head reports the detail tier the map is drawing at (and what the
+   last governed redraw cost); clock pins at the world tier drop to a bare time. */
+.lp-meta{display:flex;align-items:center;gap:6px}
+.lp-lod{
+  font-style:normal;font-size:8.5px;line-height:1;letter-spacing:.08em;
+  color:var(--accent-2);background:rgba(34,211,238,.10);
+  border:1px solid rgba(34,211,238,.35);border-radius:4px;padding:2px 4px;
+}
+.mapclock.is-dot{padding:1px 4px;gap:0;background:rgba(6,11,22,.62);border-color:rgba(110,168,254,.18)}
+.mapclock.is-dot .mc-time{font-size:9px;color:var(--text-dim)}
