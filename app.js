@@ -319,10 +319,11 @@ function clearMapClocks(){
   _clockMarkers.forEach(m => { try{ m.remove(); }catch(e){} });
   _clockMarkers = [];
 }
-function mapClockHTML(z, now, big){
-  const {day} = zoneFmt(z.zone, now);
+function mapClockHTML(z, now, big, compact){
   const off = (z.zone==='UTC') ? 'UTC' : utcOffsetLabel(z.zone, now);
   const name = z.label ? z.city + ' · ' + z.label : z.city;
+  if(compact) return `<span class="mc-time">${esc(clockShort(z.zone, now))}</span>`;
+  const {day} = zoneFmt(z.zone, now);
   return `${big?'<span class="mc-day">'+esc(day)+'</span>':''}<span class="mc-city">${esc(name)}</span>`
        + `<span class="mc-time">${esc(clockShort(z.zone, now))}</span>`
        + `<span class="mc-off">${esc(off)}</span>`;
@@ -332,8 +333,11 @@ function renderMapClocks(){
   clearMapClocks();
   if(!SET.clocks) return;
   const now = new Date();
+  // Governor: at world zoom sixteen name+time+offset pills cover continents, so
+  // the pins drop to a bare time and come back to full pills once there is room.
+  const compact = govTier().clocks === 'dot';
   ZONES.forEach(z=>{
-    const ic = L.divIcon({ className:'mapclockwrap', html:`<div class="mapclock">${mapClockHTML(z, now, false)}</div>`,
+    const ic = L.divIcon({ className:'mapclockwrap', html:`<div class="mapclock${compact?' is-dot':''}">${mapClockHTML(z, now, false, compact)}</div>`,
                            iconSize:[0,0], iconAnchor:[-6,10] });
     const m = L.marker([z.lat, z.lng], { icon:ic, interactive:true, keyboard:false, zIndexOffset:300 });
     m.bindPopup(clockPopup(z, now));
@@ -341,6 +345,7 @@ function renderMapClocks(){
       if(tip) tip._clockZone = z.zone; });
     m.addTo(map);
     m.__zone = z.zone;
+    m.__compact = compact;
     _clockMarkers.push(m);
   });
 }
@@ -348,7 +353,7 @@ function updateMapClocks(now){
   if(!_clockMarkers.length) return;
   _clockMarkers.forEach(m=>{
     const el = m.getElement();
-    if(el){ const box = el.querySelector('.mapclock'); if(box) box.innerHTML = mapClockHTML(ZONES.find(z=>z.zone===m.__zone), now, false); }
+    if(el){ const box = el.querySelector('.mapclock'); if(box) box.innerHTML = mapClockHTML(ZONES.find(z=>z.zone===m.__zone), now, false, m.__compact); }
     const pop = m.getPopup && m.getPopup();
     if(pop && pop.isOpen && pop.isOpen()){ const z = ZONES.find(x=>x.zone===m.__zone); if(z) pop.setContent(clockPopup(z, now)); }
   });
@@ -2041,7 +2046,7 @@ function ensureMap(){
    answer a preflight with 405, OpenSky allows only its own origin, airplanes.live
    requires a whitelisting email). Positions are pinned to the time fetch_flights.py
    sampled them, and the legend always shows that time — the aircraft are NOT live. */
-let _flightCanvas = null, _flightStamp = '';
+let _flightCanvas = null, _flightStamp = '', _flightDrawn = 0;
 function flightColour(a){
   if(a[7]) return '#f59e0b';                 // military
   const alt = a[3];
@@ -2062,13 +2067,18 @@ function drawFlights(){
   if(!g) return;
   g.clearRect(0, 0, size.x, size.y);
   const F = (SET.flights && window.FLIGHTS) ? window.FLIGHTS : null;
-  if(!F || !Array.isArray(F.ac)) return;
+  if(!F || !Array.isArray(F.ac)){ _flightDrawn = 0; return; }
   _flightStamp = F._updated || '';
   const b = map.getBounds().pad(0.05);
   const z = map.getZoom();
   const s = z >= 7 ? 7 : (z >= 5 ? 6 : 5);
+  // Governor: at world zoom a 3,000-triangle mesh is a smear, so plot an even
+  // sample of the snapshot and say how many are on screen. Nothing is thrown away —
+  // every stride step shrinks as the view narrows.
+  const step = Math.max(1, Math.ceil(F.ac.length / govTier().ac));
+  let drawn = 0;
   g.globalAlpha = 0.92;
-  for(let i = 0; i < F.ac.length; i++){
+  for(let i = 0; i < F.ac.length; i += step){
     const a = F.ac[i];
     if(a[0] < b.getSouth() || a[0] > b.getNorth()) continue;
     let p = null;
@@ -2089,7 +2099,9 @@ function drawFlights(){
     g.closePath();
     g.fill();
     g.restore();
+    drawn++;
   }
+  _flightDrawn = drawn;
   g.globalAlpha = 1;
 }
 function flightPick(pt){
