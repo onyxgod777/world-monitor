@@ -454,7 +454,7 @@ def main():
         subprocess.run(['git', '-C', REPO, 'add', 'flights.js'], check=True)
         try:
             subprocess.run(['git', '-C', REPO, 'commit', '-m',
-                            'flights: aircraft snapshot %s' % stamp[:16]], check=True)
+                            'flights: aircraft snapshot %s' % stamp[:16], '--', 'flights.js'], check=True)
             subprocess.run(['git', '-C', REPO, 'push', 'origin', 'main'], check=True)
             print('committed + pushed')
         except subprocess.CalledProcessError as exc:

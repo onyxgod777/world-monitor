@@ -122,7 +122,7 @@ def main():
     if '--commit' in sys.argv:
         subprocess.run(['git', '-C', REPO, 'add', 'quakes.js'], check=True)
         subprocess.run(['git', '-C', REPO, 'commit', '-m',
-                        'seismic: USGS quake snapshot (%s)' % stamp[:16]], check=True)
+                        'seismic: USGS quake snapshot (%s)' % stamp[:16], '--', 'quakes.js'], check=True)
         subprocess.run(['git', '-C', REPO, 'push', 'origin', 'main'], check=True)
         print('committed + pushed')
     return 0

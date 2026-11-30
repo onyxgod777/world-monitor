@@ -171,7 +171,7 @@ def main():
     if '--commit' in sys.argv:
         subprocess.run(['git', '-C', REPO, 'add', 'floods.js'], check=True)
         subprocess.run(['git', '-C', REPO, 'commit', '-m',
-                        'flood: GDACS/NWS CURRENT flood snapshot (%s)' % stamp[:16]], check=True)
+                        'flood: GDACS/NWS CURRENT flood snapshot (%s)' % stamp[:16], '--', 'floods.js'], check=True)
         subprocess.run(['git', '-C', REPO, 'push', 'origin', 'main'], check=True)
         print('committed + pushed')
     return 0
