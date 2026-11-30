@@ -155,25 +155,20 @@ function applySettings(){
   b.classList.toggle('motion-off', !SET.motion);
   b.classList.toggle('grid-off',   !SET.grid);
   b.classList.toggle('dense',      !!SET.dense);
-  document.title='B1';
   try{ loadNews(); }catch(e){ /* panel not built yet */ }
-document.title='B2';
   try{ if(_map) updateMapSignals(); }catch(e){}
-document.title='B3';
+
   try{
     const cc = $('#clockcard'); if(cc) cc.hidden = !SET.clocks;
     if(!SET.clocks) clearMapClocks(); else renderMapClocks();
     const wp = $('#worldpopcard'); if(wp) wp.hidden = !SET.worldpop;
   }catch(e){}
-  document.title='B4';
   try{ renderAmber(); }catch(e){ /* panel not built yet */ }
-document.title='B5';
   try{
     const pc = $('#pennycard'); if(pc) pc.hidden = !SET.penny;
     if(SET.penny && !_pennyTimer) _pennyTimer = setInterval(loadPenny, 120000);
     if(!SET.penny && _pennyTimer){ clearInterval(_pennyTimer); _pennyTimer = null; }
   }catch(e){}
-document.title='B6';
   // reflect the saved world-map mode (initialise the globe only when it is on-screen)
   try{
     const is3 = SET.mapMode === '3d';
@@ -2030,8 +2025,10 @@ function ensureMap(){
   lp.style.pointerEvents = 'none';
   L.tileLayer(TILE_BASE, { attribution:TILE_ATTR, subdomains:'abcd', maxZoom:8 }).addTo(_map);
   L.tileLayer(TILE_LABELS, { subdomains:'abcd', maxZoom:8, pane:'labelsPane' }).addTo(_map);
+  _viewportLock++;
   _map.setView([24,10],2);
   _map.on('moveend zoomend', writeView);   // the address follows the camera
+  _viewportLock--;
   applyPendingCam();                       // a shared link's camera wins over the default world view
   return _map;
 }
@@ -2458,7 +2455,6 @@ function plotGlobePt(lng, lat, color, size, kind, data){
   return p;                            // callers may label the marker they just drew
 }
 function drawGlobe(){
-  window.__dg=(window.__dg||0)+1; document.title='D'+window.__dg;
   const g = _globe; if(!g || !g.proj) return;
   const { ctx, w, h } = g;
   ctx.clearRect(0, 0, w, h);
@@ -2545,8 +2541,8 @@ function drawGlobe(){
     });
   }
   // world clocks + day/night terminator, then the ISS on top of everything
-  document.title='D-NEWS'; if(SET.clocks) drawClockLayer(g); document.title='D-CLOCK';
-  if(SET.iss && issReady()) drawIss(g); document.title='D-END';
+  if(SET.clocks) drawClockLayer(g);
+  if(SET.iss && issReady()) drawIss(g);
 }
 function globeFrame(){
   const g = _globe; if(!g || !g.ready) return;
@@ -2912,7 +2908,6 @@ function bindGlobeDrag(){
   ['pointercancel','pointerleave'].forEach(ev=> c.addEventListener(ev, up));
 }
 function setMapMode(mode){
-document.title='A3:'+mode;
   SET.mapMode = (mode === '3d') ? '3d' : '2d'; saveSettings();
   hideGlobeTip();                     // never leave a stale popup behind on a mode swap
   const is3 = SET.mapMode === '3d';
@@ -2931,11 +2926,9 @@ document.title='A3:'+mode;
     const mc = $('#mapCount');
     if(mc) mc.textContent = mc.textContent.replace(/ · [\d,]+ aircraft \(as of [^)]*\)/, '');
     ensureGlobe().then(g=>{ if(g){
-      document.title='A4';
       applyPendingCam();                        // a shared 3D view holds still where it was sent
-document.title='A5';
-      sizeGlobe(); document.title='A6'; startGlobe();
-      writeView(); document.title='A7';
+      sizeGlobe(); startGlobe();
+      writeView();                              // now that the globe exists its rotation can be shared
     } });
   }else{
     stopGlobe();
@@ -3112,7 +3105,11 @@ function encodeView(){
   const c = cameraCode(); if(c) p.set('c', c);
   return p.toString();
 }
+// Suppress the address bar only for the instant ensureMap places the default
+// world view: publishing that would overwrite the camera a shared link carries.
+let _viewportLock = 0;
 function writeView(){
+  if(_viewportLock) return;
   try{
     _lastHash = '#' + encodeView();
     history.replaceState(null, '', _lastHash);
@@ -3142,17 +3139,25 @@ function applyView(v){
   }
   return v.v && VIEW_TABS.includes(v.v) ? v.v : null;
 }
-// Consume a camera carried by a link, once the surface it names exists.
+// Consume a camera carried by a link, once the surface it names exists. The
+// pending marker is cleared first: the setView it triggers fires moveend, and
+// writeView must not publish the default camera over the one being restored.
 function applyPendingCam(){
-  if(!_pendingCam) return;
-  if(_pendingCam.ll && _map){
-    const [la, ln, z] = _pendingCam.ll;
-    _map.setView([la, ln], z);
-    _pendingCam = null;
-  } else if(_pendingCam.rot && _globe){
-    _globe.rot = _pendingCam.rot.slice(); _globe.auto = false;
+  const pc = _pendingCam; if(!pc) return;
+  _pendingCam = null;
+  if(pc.ll){
+    if(!_map) return (_pendingCam = pc);      // map not built yet
+    _map.setView([pc.ll[0], pc.ll[1]], pc.ll[2], {animate:false});   // a link opens where it points, without a fly-to
+    writeView();
+  } else if(pc.rot){
+    if(!_globe){
+      // no globe (offline fallback) — drop the camera so the address stays live
+      if(_map) return;
+      return (_pendingCam = pc);
+    }
+    _globe.rot = pc.rot.slice(); _globe.auto = false;
     if(_globe.proj) _globe.proj.rotate(_globe.rot);
-    _pendingCam = null;
+    writeView();
   }
 }
 function activateTab(v){
@@ -3237,8 +3242,6 @@ function bindTabs(){
 
 /* ══════════════ BOOT ══════════════ */
 function boot(){
-document.title='A1';
-setTimeout(()=>{document.title='ALIVE';},3000);
   bindTabs();
   bindSettings();
   bindGuide();
@@ -3246,7 +3249,6 @@ setTimeout(()=>{document.title='ALIVE';},3000);
   // honor a shared view (layers, camera, 2D/3D) first, then its section —
   // falling back to the saved default view from Settings
   const want = applyView(readView()) || SET.view;
-document.title='A2';
   if(VIEW_TABS.includes(want) && activateTab(want) && want === 'world') setTimeout(wakeMap, 80);
   $('#guideNext').addEventListener('click',nextGuide);
   $('#closeGuide').addEventListener('click',closeGuide);
@@ -3273,7 +3275,6 @@ document.title='A2';
       }catch(e){} })
       .catch(()=>{ /* globe/2D ISS layer simply stays off */ });
   }
-  document.title='A8';
   applySettings();   // saved display classes + first feed render + refresh timer
   writeView();       // publish the resolved view (layers + camera) into the address bar
   loadPrediction(); setInterval(loadPrediction,300000);

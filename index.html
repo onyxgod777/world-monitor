@@ -216,6 +216,7 @@
               <button class="mtbtn is-on" id="map2dBtn" type="button" aria-pressed="true">2D Map</button>
               <button class="mtbtn" id="map3dBtn" type="button" aria-pressed="false">3D Globe</button>
               <button class="mtbtn is-on" id="mapFlightsBtn" type="button" aria-pressed="true" title="Toggle aircraft — snapshot positions (OpenSky), not a live feed">✈ Flights</button>
+              <button class="mtbtn" id="copyViewBtn" type="button" title="Copy a link that reopens this exact view — section, 2D/3D, layers and camera">⧉ Link</button>
             </div>
             <span class="src mono">NEWS + SEISMIC + FLOODS + AIRCRAFT + ISS + CLOCKS</span>
           </div>
@@ -226,6 +227,19 @@
               <div class="globehint mono" id="globefallback">Drag the globe to spin · tap a marker for details</div>
             </div>
             <div class="globetip" id="globeTip" hidden></div>
+            <div class="layerrail" id="layerRail">
+              <button class="railchip" id="railToggle" type="button" aria-expanded="false" aria-controls="layerPanel">
+                <span class="railchip-ico" aria-hidden="true">▤</span> Layers <b class="mono" id="railBadge">—</b>
+              </button>
+              <div class="layerpanel" id="layerPanel" hidden>
+                <div class="lp-head"><span>Map layers</span><span class="mono" id="lpCount">—</span></div>
+                <div class="lp-body" id="lpBody"></div>
+                <div class="lp-foot">
+                  <button type="button" id="lpCopy">⧉ Copy view link</button>
+                  <button type="button" id="lpAll">Show all</button>
+                </div>
+              </div>
+            </div>
             <div class="map-legend" id="mapLegend"></div>
           </div>
         </div>
