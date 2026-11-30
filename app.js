@@ -2150,11 +2150,14 @@ function flightLayerInit(map){
 
 function updateMapSignals(){
   const map=ensureMap(); if(!map) return;
+  const t0 = performance.now();
   _mapMarkers.forEach(m=>m.remove()); _mapMarkers=[];
   flightLayerInit(map);
   const agg=newsPlaces();
+  const tier = govTier();
   let liveCount=0;
-  agg.groups.forEach(g=>{
+  const hubCap = tier.hubs;
+  agg.groups.slice(0, hubCap).forEach(g=>{
     const count=g.items.length;
     liveCount++;
     const color = count<=2?'#22c55e':(count<=4?'#f59e0b':'#ef4444');
@@ -2201,14 +2204,16 @@ function updateMapSignals(){
   // Real measured events, drawn as dashed rings so they never read as a news
   // signal hub. Size = magnitude, colour = magnitude band, opacity = age.
   const Q = (SET.quakes && window.QUAKES && Array.isArray(window.QUAKES.quakes)) ? window.QUAKES : null;
-  let quakeOnMap = 0, quakeMax = 0;
+  let quakeOnMap = 0, quakeMax = 0, quakeHidden = 0;
   if(Q && typeof L !== 'undefined'){
     const week = Date.now() - 7*24*60*60*1000;
     const band = q => q.mag >= 5.5 ? '#ef4444' : (q.mag >= 4.2 ? '#f59e0b' : '#38bdf8');
+    const magFloor = tier.mag;
     Q.quakes.slice()
       .filter(q => typeof q.lat==='number' && typeof q.lng==='number' && (q.ts||0)>=week)
       .sort((a,b)=>a.mag-b.mag)          // draw strong events last => on top
       .forEach(q=>{
+        if(q.mag < magFloor){ quakeHidden++; return; }   // governor: too small to read at this scale
         quakeOnMap++;
         if(q.mag > quakeMax) quakeMax = q.mag;
         const ageH = (Date.now()-(q.ts||0))/3600000;
@@ -2319,6 +2324,7 @@ function updateMapSignals(){
   const qtxt = !SET.quakes ? ''
     : (quakeOnMap
         ? ' · '+quakeOnMap+' quake'+(quakeOnMap===1?'':'s')+(quakeMax?' (max M'+quakeMax+')':'')
+          + (quakeHidden ? ' · M'+tier.mag.toFixed(1)+'+ shown at this zoom' : '')
         : (Q ? ' · no quakes in window' : ''));
   const ftxt = !SET.floods ? ''
     : (floodOnMap
@@ -2329,7 +2335,8 @@ function updateMapSignals(){
         : (OB ? ' · no outbreak reports' : ''));
   const fltxt = (!SET.flights || SET.mapMode === '3d') ? ''
     : (window.FLIGHTS && window.FLIGHTS.count
-        ? ' · ' + window.FLIGHTS.count.toLocaleString('en-US') + ' aircraft (as of '
+        ? ' · ' + (_flightDrawn ? _flightDrawn.toLocaleString('en-US') + ' of ' : '')
+          + window.FLIGHTS.count.toLocaleString('en-US') + ' aircraft (as of '
           + String(window.FLIGHTS._updated || '').replace(' UTC', ' UTC') + ')'
         : '');
   $('#mapCount').textContent =
@@ -3217,6 +3224,33 @@ function bindLayerRail(){
     _lastHash = location.hash;
   });
   renderLayerRail();
+}
+
+/* ══════════════ 8b. RENDER GOVERNOR ══════════════
+   At world zoom every layer wants to draw everything at once: 3,000 aircraft,
+   ~140 quake rings, sixteen clock pills, and half of it lands on the same
+   pixels. The governor reads the camera and hands each layer a budget — how
+   many aircraft to plot, which quakes are worth a ring, how much text a clock
+   pin carries — so the map shows what can actually be read at that scale.
+   Detail returns as you zoom in; nothing is dropped for good. */
+const GOV_TIERS = [
+  { z:2, ac:700,  mag:4.0, hubs:60,  clocks:'dot'  },   // whole world
+  { z:4, ac:1600, mag:3.0, hubs:120, clocks:'pill' },   // continent
+  { z:6, ac:4000, mag:2.5, hubs:400, clocks:'pill' },   // region
+];
+let _govSpent = 0;                                     // ms the last 2D redraw took
+function govZoom(){
+  return SET.mapMode === '3d' ? 4 : (_map ? _map.getZoom() : 2);
+}
+function govTier(){
+  const z = govZoom();
+  let t = GOV_TIERS[0];
+  GOV_TIERS.forEach(x => { if(z >= x.z) t = x; });
+  return t;
+}
+function govIndex(){
+  const z = govZoom();
+  return GOV_TIERS.reduce((i, x, k) => (z >= x.z ? k : i), 0);
 }
 
 /* ══════════════ TABS ══════════════ */
