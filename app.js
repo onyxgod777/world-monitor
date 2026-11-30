@@ -330,17 +330,23 @@ function mapClockHTML(z, now, big, compact){
 }
 function renderMapClocks(){
   const map = _map; if(!map) return;
-  clearMapClocks();
-  if(!SET.clocks) return;
-  const now = new Date();
+  if(!SET.clocks){ clearMapClocks(); return; }
   // Governor: at world zoom sixteen name+time+offset pills cover continents, so
   // the pins drop to a bare time and come back to full pills once there is room.
   const compact = govTier().clocks === 'dot';
+  // Nothing about a clock pin changes between redraws except that detail level,
+  // and re-creating sixteen Leaflet markers costs more than the rest of the
+  // redraw put together — so leave the DOM alone unless the tier moved.
+  if(_clockMarkers.length === ZONES.length && _clockMarkers[0].__compact === compact) return;
+  clearMapClocks();
+  const now = new Date();
   ZONES.forEach(z=>{
     const ic = L.divIcon({ className:'mapclockwrap', html:`<div class="mapclock${compact?' is-dot':''}">${mapClockHTML(z, now, false, compact)}</div>`,
                            iconSize:[0,0], iconAnchor:[-6,10] });
     const m = L.marker([z.lat, z.lng], { icon:ic, interactive:true, keyboard:false, zIndexOffset:300 });
-    m.bindPopup(clockPopup(z, now));
+    // Built when the card opens: the sun maths behind it used to run for all
+    // sixteen cities on every redraw, which was most of the redraw's cost.
+    m.bindPopup(() => clockPopup(z, new Date()));
     m.on('popupopen', ()=>{ const tip = m.getPopup().getElement();
       if(tip) tip._clockZone = z.zone; });
     m.addTo(map);
@@ -394,8 +400,15 @@ function sunElevation(lat, lng, now){
   return { elev, nextMinutes: cross, nextIsSunset: elev > 0 };
 }
 // One payload feeds both the Leaflet popup (2D) and the canvas globe card, so the
-// two views can never disagree about a city's time.
+// two views can never disagree about a city's time. The sun maths behind it
+// (elevation now + a 144-sample horizon search) is not free and the globe asks
+// for it on every frame, so it is computed once per zone per minute and cached —
+// a minute is the finest rate at which any of those answers can change.
+const _clockPayloadCache = new Map();
 function clockPayload(z, now){
+  const key = z.zone + '|' + Math.floor(now.getTime() / 60000);
+  const cached = _clockPayloadCache.get(key);
+  if(cached) return cached;
   const {time, day} = zoneFmt(z.zone, now);
   const off = (z.zone==='UTC') ? 'UTC (prime meridian)' : utcOffsetLabel(z.zone, now);
   const date = new Intl.DateTimeFormat('en-GB', { timeZone:z.zone, weekday:'long', day:'2-digit', month:'short', year:'numeric' }).format(now);
@@ -403,7 +416,7 @@ function clockPayload(z, now){
   const light = sun.elev > 0 ? '☀ daylight' : (sun.elev > -6 ? '🌆 civil twilight' : '🌙 night');
   const when = (sun.nextMinutes == null) ? 'no horizon crossing in the next 24 h'
     : `${sun.nextIsSunset ? 'sunset' : 'sunrise'} in ${Math.floor(sun.nextMinutes/60)}h ${String(sun.nextMinutes % 60).padStart(2,'0')}m`;
-  return {
+  const payload = {
     color:'#fbbf24', live:'clock', zone:z.zone,
     title: z.city + (z.label ? ' · ' + z.label : ''),
     lines: [
@@ -414,6 +427,9 @@ function clockPayload(z, now){
       'Local time from the browser IANA zone database (' + z.zone + ')',
     ],
   };
+  if(_clockPayloadCache.size > 240) _clockPayloadCache.clear();   // 16 zones × 15 minutes
+  _clockPayloadCache.set(key, payload);
+  return payload;
 }
 function clockPopup(z, now){
   const d = clockPayload(z, now);
@@ -2770,7 +2786,7 @@ function drawClockLayer(g){
     const p = g.proj([z.lng, z.lat]); if(!p) return;
     const lit = sunElevAt(z.lat, z.lng, now) > 0;
     const col = lit ? '#fbbf24' : '#8ab4ff';
-    const payload = clockPayload(z, now); payload.color = col;
+    const payload = Object.assign({}, clockPayload(z, now), { color: col });   // cached payloads stay pristine
     plotGlobePt(z.lng, z.lat, col, 3, 'clock', payload);
     if(tiny) return;
     ctx.save();
