@@ -1330,3 +1330,10 @@ body{min-height:100dvh;-webkit-tap-highlight-color:transparent}
 /* offline badge: the header LIVE pill turns amber and reads OFFLINE (pwa.js) */
 body.is-offline .live{color:var(--amber)}
 body.is-offline .pulse{background:var(--amber);box-shadow:none;animation:none}
+
+/* phone header is already tight with a live clock, Settings, Help and Donate —
+   collapse the install button to its glyph there (title + aria-label stay). */
+@media(max-width:640px){
+  #installBtn{font-size:0;padding:8px 9px}
+  #installBtn::before{content:'\21E9';font-size:15px;line-height:1}
+}
