@@ -71,6 +71,61 @@ def cairosvg_bytes(markup, size):
     return cairosvg.svg2png(bytestring=markup.encode(), output_width=size, output_height=size)
 
 
+def pil_bytes(size, rounded=True, inset=0.0):
+    """Fallback rasteriser (no cairosvg needed): draws the same mark with PIL at
+    4x supersampling. Used when the SVG->PNG library is not installed."""
+    from PIL import Image, ImageDraw
+    import io as _io
+    k = 4                                  # supersample factor
+    W = size * k
+    u = W / 32.0                           # one SVG unit in pixels
+    im = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    if rounded:
+        d.rounded_rectangle([0, 0, W - 1, W - 1], radius=7 * u, fill=TILE)
+    else:
+        d.rectangle([0, 0, W - 1, W - 1], fill=TILE)
+
+    g = 1.0 - inset                        # group scale about (16,16)
+    def P(x, y):
+        return ((16 + (x - 16) * g) * u, (16 + (y - 16) * g) * u)
+
+    def stroke_w(w):
+        return max(1, int(round(w * u * g)))
+
+    cx, cy = P(16, 16)
+    # ring
+    rr = R * u * g
+    sw = stroke_w(SW)
+    d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=ACCENT, width=sw)
+    # meridian ellipse
+    d.ellipse([cx - 4.9 * u * g, cy - rr, cx + 4.9 * u * g, cy + rr],
+              outline=ACCENT, width=stroke_w(LINE))
+    # equator
+    lw = stroke_w(LINE)
+    x0, _ = P(16 - R + SW / 2, 16)
+    x1, _ = P(16 + R - SW / 2, 16)
+    d.line([x0, cy, x1, cy], fill=ACCENT, width=lw)
+    for ex in (x0, x1):                    # round caps
+        d.ellipse([ex - lw / 2, cy - lw / 2, ex + lw / 2, cy + lw / 2], fill=ACCENT)
+    # live dot + halo
+    hr = HALO * u * g
+    d.ellipse([cx - hr, cy - hr, cx + hr, cy + hr], fill=TILE)
+    dr = DOT * u * g
+    d.ellipse([cx - dr, cy - dr, cx + dr, cy + dr], fill=LIVE)
+    im = im.resize((size, size), Image.LANCZOS)
+    buf = _io.BytesIO()
+    im.save(buf, format='PNG')
+    return buf.getvalue()
+
+
+def render(size, rounded=True, inset=0.0):
+    try:
+        return cairosvg_bytes(svg(rounded=rounded, inset=inset), size)
+    except Exception:
+        return pil_bytes(size, rounded=rounded, inset=inset)
+
+
 def metrics(png_bytes, label):
     """Objective legibility check — we cannot eyeball a 16px icon, so measure it."""
     from PIL import Image
@@ -142,16 +197,25 @@ def main():
 
     sizes = {}
     for s in (16, 32, 48):
-        data = cairosvg_bytes(mark, s)
+        data = render(s, rounded=True)
         sizes[s] = data
         with open('favicon-%d.png' % s, 'wb') as f:
             f.write(data)
     with open('apple-touch-icon.png', 'wb') as f:
-        f.write(cairosvg_bytes(apple, 180))
+        f.write(render(180, rounded=False, inset=0.14))
+
+    # PWA install icons (manifest.webmanifest): any-purpose rounded tile +
+    # a full-bleed maskable variant whose mark stays inside the 80% safe zone.
+    with open('icon-192.png', 'wb') as f:
+        f.write(render(192, rounded=True))
+    with open('icon-512.png', 'wb') as f:
+        f.write(render(512, rounded=True))
+    with open('icon-maskable-512.png', 'wb') as f:
+        f.write(render(512, rounded=False, inset=0.14))
 
     write_ico('favicon.ico', [(s, sizes[s]) for s in (16, 32, 48)])
 
-    print('wrote favicon.svg, favicon-{16,32,48}.png, apple-touch-icon.png, favicon.ico')
+    print('wrote favicon.svg, favicon-{16,32,48}.png, apple-touch-icon.png, icon-{192,512}.png, icon-maskable-512.png, favicon.ico')
     for s in (16, 32, 48):
         metrics(sizes[s], 'favicon-%d.png' % s)
     return 0

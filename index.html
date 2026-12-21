@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>World Monitor — Global Intelligence Dashboard</title>
 <meta name="description" content="World Monitor — a real-time geopolitical &amp; market intelligence workspace. Markets, intel, global signals and alerts in one dashboard." />
 <link rel="icon" href="favicon.ico" sizes="any" />
@@ -11,6 +11,13 @@
 <link rel="icon" href="favicon-16.png" type="image/png" sizes="16x16" />
 <link rel="apple-touch-icon" href="apple-touch-icon.png" />
 <meta name="theme-color" content="#0f1729" />
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="World Monitor" />
+<meta name="application-name" content="World Monitor" />
+<meta name="format-detection" content="telephone=no" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
@@ -39,6 +46,7 @@
       <span class="live"><span class="pulse"></span>LIVE</span>
       <span class="utc mono" id="utcClock">--:--:--</span>
       <span class="beta" title="Beta — data may be delayed or incomplete">Beta</span>
+      <button class="tab helpbtn" id="installBtn" title="Install World Monitor as an app" hidden>⤓ Install</button>
       <button class="tab helpbtn" id="settingsBtn" title="Display, sources and map layers">⚙ Settings</button>
       <button class="tab helpbtn" id="helpBtn" title="Reopen the welcome guide">Help</button>
       <button class="donatebtn" id="donateBtn" title="Support World Monitor with Bitcoin"><span class="btc">₿</span> Donate</button>
@@ -476,6 +484,7 @@
   <script src="german-words.js"></script>
   <script src="gematria.js"></script>
   <script src="app.js"></script>
+  <script src="pwa.js"></script>
   <script>
   (function(){
     var ADDR='bc1q2wtaue4cyrrvdgjadcns8awp9wxm0z6v02uyy7';

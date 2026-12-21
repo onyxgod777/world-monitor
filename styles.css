@@ -1308,3 +1308,25 @@ mark.gm18.gm-both{background:var(--bg-red);color:var(--tx-red);border-bottom-col
 }
 .mapclock.is-dot{padding:1px 4px;gap:0;background:rgba(6,11,22,.62);border-color:rgba(110,168,254,.18)}
 .mapclock.is-dot .mc-time{font-size:9px;color:var(--text-dim)}
+
+/* ═══ 14. WEB APP (installable PWA) ═══
+   Standalone display has no browser chrome: content can run under the status
+   bar / notch, so the body reserves the safe areas and the sticky header sits
+   below the top inset instead of sliding under the clock. */
+html{-webkit-text-size-adjust:100%}
+body{min-height:100dvh;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+.tab,.heartbeat,.prow,.camcard,.tile,button{touch-action:manipulation}
+@media (display-mode:standalone){
+  body{
+    padding-top:env(safe-area-inset-top);
+    padding-bottom:env(safe-area-inset-bottom);
+    padding-left:env(safe-area-inset-left);
+    padding-right:env(safe-area-inset-right);
+  }
+  .topbar{top:env(safe-area-inset-top)}
+  .overlay{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+}
+/* offline badge: the header LIVE pill turns amber and reads OFFLINE (pwa.js) */
+body.is-offline .live{color:var(--amber)}
+body.is-offline .pulse{background:var(--amber);box-shadow:none;animation:none}
